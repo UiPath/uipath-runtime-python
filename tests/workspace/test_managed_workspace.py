@@ -18,6 +18,7 @@ from uipath.runtime import (
     UiPathRuntimeStatus,
     UiPathStreamOptions,
     Workspace,
+    WorkspaceHydrator,
     WorkspaceRegistryStore,
     get_workspace_path,
 )
@@ -107,6 +108,31 @@ async def test_files_written_before_a_suspend_are_back_after_resume() -> None:
     await resumed.dispose()
 
     assert result.output == {"report": "draft"}
+    assert [job for job, _ in services.jobs.links] == [uuid.UUID(JOB_KEY)]
+
+
+@pytest.mark.asyncio
+async def test_suspend_uploads_through_the_callers_hydrator() -> None:
+    services = FakeServices()
+
+    def custom_hydrator(**kwargs: Any) -> WorkspaceHydrator:
+        return WorkspaceHydrator(**kwargs, attachment_prefix="custom")
+
+    managed = ManagedWorkspace(
+        services=services,
+        job_key=JOB_KEY,
+        registry_store=WorkspaceRegistryStore(MemoryStorage(), "runtime-1"),
+        hydrator_type=custom_hydrator,
+    )
+    runtime = managed.wrap(
+        ReportRuntime(write="draft", status=UiPathRuntimeStatus.SUSPENDED)
+    )
+    await runtime.execute()
+    await runtime.dispose()
+
+    assert [name for name, _ in services.attachments.files.values()] == [
+        "custom~1report.md"
+    ]
     assert [job for job, _ in services.jobs.links] == [uuid.UUID(JOB_KEY)]
 
 

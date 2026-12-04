@@ -43,6 +43,7 @@ class ManagedWorkspace:
         folder_key: str | None = None,
         workspace: Workspace | None = None,
         registry_store: WorkspaceRegistryStore | None = None,
+        hydrator_type: Callable[..., WorkspaceHydrator] = WorkspaceHydrator,
     ) -> None:
         """Initialize the managed workspace.
 
@@ -55,19 +56,23 @@ class ManagedWorkspace:
                 removes it, so call :meth:`wrap` once per instance.
             registry_store: Where the uploaded files are recorded. Required by
                 :meth:`wrap`; optional for :meth:`wrap_conversational`.
+            hydrator_type: Builds the hydrator, called once with the keyword
+                arguments of :class:`WorkspaceHydrator`. Pass a subclass or a
+                function to change which files are persisted.
         """
         self.workspace = workspace if workspace is not None else Workspace.create()
         self.registry_store = registry_store
         self._services = services
         self._job_key = job_key
         self._folder_key = folder_key
+        self._hydrator_type = hydrator_type
         self._hydrator: WorkspaceHydrator | None = None
 
     def hydrator(self) -> WorkspaceHydrator:
         """Return the shared hydrator, creating the platform services on first use."""
         if self._hydrator is None:
             services = self._services()
-            self._hydrator = WorkspaceHydrator(
+            self._hydrator = self._hydrator_type(
                 workspace_path=self.workspace.path,
                 attachments=services.attachments,
                 jobs=services.jobs,
