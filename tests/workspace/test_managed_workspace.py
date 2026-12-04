@@ -87,7 +87,6 @@ def _managed(
 ) -> ManagedWorkspace:
     return ManagedWorkspace(
         services=services,
-        runtime_id="runtime-1",
         job_key=JOB_KEY,
         workspace=workspace,
         registry_store=WorkspaceRegistryStore(storage, "runtime-1"),
@@ -166,16 +165,8 @@ async def test_keeps_a_workspace_owned_by_the_caller(tmp_path: Path) -> None:
     assert (owned.path / "report.md").read_text() == "draft"
 
 
-def test_wrapped_runtime_carries_the_runtime_id() -> None:
-    wrapped = _managed(FakeServices(), MemoryStorage()).wrap(ReportRuntime())
-
-    assert wrapped.runtime_id == "runtime-1"
-
-
 def test_hydration_needs_a_registry_store() -> None:
-    managed = ManagedWorkspace(
-        services=FakeServices(), runtime_id="runtime-1", job_key=JOB_KEY
-    )
+    managed = ManagedWorkspace(services=FakeServices(), job_key=JOB_KEY)
 
     with pytest.raises(ValueError, match="registry store"):
         managed.wrap(ReportRuntime())

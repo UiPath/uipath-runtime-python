@@ -49,7 +49,6 @@ class HydrationRuntime:
         registry_store: WorkspaceRegistryStore,
         hydrator_factory: None = None,
         policy: HydrationPolicy = HydrationPolicy.SUSPEND_ONLY,
-        runtime_id: str | None = None,
     ) -> None: ...
 
     @overload
@@ -62,7 +61,6 @@ class HydrationRuntime:
         registry_store: WorkspaceRegistryStore,
         hydrator_factory: Callable[[], WorkspaceHydrator],
         policy: HydrationPolicy = HydrationPolicy.SUSPEND_ONLY,
-        runtime_id: str | None = None,
     ) -> None: ...
 
     def __init__(
@@ -74,13 +72,8 @@ class HydrationRuntime:
         registry_store: WorkspaceRegistryStore,
         hydrator_factory: Callable[[], WorkspaceHydrator] | None = None,
         policy: HydrationPolicy = HydrationPolicy.SUSPEND_ONLY,
-        runtime_id: str | None = None,
     ) -> None:
-        """Initialize the hydration wrapper.
-
-        ``runtime_id`` is not used here; it is exposed for outer wrappers that
-        read the identity of the runtime they wrap.
-        """
+        """Initialize the hydration wrapper."""
         if (hydrator is None) == (hydrator_factory is None):
             raise ValueError("Provide exactly one of hydrator or hydrator_factory")
 
@@ -90,7 +83,6 @@ class HydrationRuntime:
         self._hydrator_factory = hydrator_factory
         self.registry_store = registry_store
         self.policy = policy
-        self.runtime_id = runtime_id
         self._paused_at_breakpoint = False
 
     def _get_hydrator(self) -> WorkspaceHydrator:

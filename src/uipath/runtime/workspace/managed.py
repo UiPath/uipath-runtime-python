@@ -13,7 +13,7 @@ from uipath.runtime.workspace.workspace import Workspace
 
 
 class WorkspaceServicesProtocol(Protocol):
-    """Platform services the workspace hydrator talks to, such as ``UiPath()``."""
+    """Platform services the workspace hydrator talks to."""
 
     @property
     def attachments(self) -> AttachmentsProtocol:
@@ -39,7 +39,6 @@ class ManagedWorkspace:
         self,
         *,
         services: Callable[[], WorkspaceServicesProtocol],
-        runtime_id: str,
         job_key: str | None,
         folder_key: str | None = None,
         workspace: Workspace | None = None,
@@ -48,8 +47,7 @@ class ManagedWorkspace:
         """Initialize the managed workspace.
 
         Args:
-            services: Returns the attachments and jobs services, for example ``UiPath``.
-            runtime_id: Runtime id the wrapped runtime was created with.
+            services: Returns the attachments and jobs services.
             job_key: Job that uploaded files are linked to, or ``None`` outside a job.
             folder_key: Orchestrator folder of the attachments.
             workspace: Folder owned by the caller. When omitted, a temporary
@@ -60,7 +58,6 @@ class ManagedWorkspace:
         """
         self.workspace = workspace if workspace is not None else Workspace.create()
         self.registry_store = registry_store
-        self.runtime_id = runtime_id
         self._services = services
         self._job_key = job_key
         self._folder_key = folder_key
@@ -94,7 +91,6 @@ class ManagedWorkspace:
             hydrator_factory=self.hydrator,
             registry_store=self.registry_store,
             policy=policy,
-            runtime_id=self.runtime_id,
         )
 
     def wrap_conversational(
