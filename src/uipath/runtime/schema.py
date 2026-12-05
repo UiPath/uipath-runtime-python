@@ -176,12 +176,14 @@ def transform_references(schema, root=None, visited=None):
     if isinstance(schema, dict):
         if "$ref" in schema:
             ref_path = schema["$ref"]
+            siblings = {k: v for k, v in schema.items() if k != "$ref"}
 
             if ref_path in visited:
                 # Circular dependency detected
                 return {
                     "type": "object",
                     "description": f"Circular reference to {ref_path}",
+                    **siblings,
                 }, True
 
             visited.add(ref_path)
@@ -198,7 +200,7 @@ def transform_references(schema, root=None, visited=None):
             # Remove from visited after resolution (allows the same ref in different branches)
             visited.discard(ref_path)
 
-            return result, has_circular
+            return {**result, **siblings}, has_circular
 
         resolved_dict = {}
         for k, v in schema.items():
@@ -229,7 +231,10 @@ def transform_nullable_types(
                 non_null_type = next(
                     t for t in schema["anyOf"] if t.get("type") != "null"
                 )
-                return non_null_type
+                siblings = {k: v for k, v in schema.items() if k != "anyOf"}
+                if "default" in siblings and siblings["default"] is None:
+                    del siblings["default"]
+                return {**non_null_type, **siblings}
 
         return {k: transform_nullable_types(v) for k, v in schema.items()}
     elif isinstance(schema, list):

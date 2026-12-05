@@ -1,6 +1,6 @@
-from typing import Any
+from typing import Any, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, create_model
 
 from uipath.runtime.schema import (
     UiPathRuntimeSchema,
@@ -8,6 +8,12 @@ from uipath.runtime.schema import (
     transform_nullable_types,
     transform_references,
 )
+
+
+def _nullable_resolved(model: type[BaseModel]) -> dict[str, Any]:
+    resolved_schema, _ = transform_references(model.model_json_schema())
+    result: Any = transform_nullable_types(resolved_schema)
+    return result
 
 
 class TestSchemaGenerationHelpers:
@@ -277,7 +283,10 @@ class TestSchemaGenerationHelpers:
                 }
             },
             "properties": {
-                "test_model_property": {"type": "string"},
+                "test_model_property": {
+                    "title": "Test Model Property",
+                    "type": "string",
+                },
                 "inner_model_instance": {
                     "properties": {
                         "inner_model_property": {
@@ -296,6 +305,105 @@ class TestSchemaGenerationHelpers:
         }
 
         assert result == expected
+
+    def test_optional_field_keeps_description_and_bounds_without_null_default(self):
+        class TestModel(BaseModel):
+            score: Optional[float] = Field(None, ge=0, le=1, description="d")
+
+        result = _nullable_resolved(TestModel)
+
+        assert result["properties"]["score"] == {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "d",
+            "title": "Score",
+        }
+
+    def test_optional_field_keeps_non_null_default(self):
+        class TestModel(BaseModel):
+            score: float | None = Field(0.5, description="d")
+
+        result = _nullable_resolved(TestModel)
+
+        score = result["properties"]["score"]
+        assert score["default"] == 0.5
+        assert score["description"] == "d"
+        assert score["type"] == "number"
+
+    def test_optional_model_field_description_beats_class_docstring(self):
+        class Inner(BaseModel):
+            """Class docstring."""
+
+            value: int
+
+        class TestModel(BaseModel):
+            inner: Inner | None = Field(None, description="Field description.")
+            plain: Inner | None = None
+
+        result = _nullable_resolved(TestModel)
+
+        inner = result["properties"]["inner"]
+        assert inner["description"] == "Field description."
+        assert inner["type"] == "object"
+        assert "default" not in inner
+        assert result["properties"]["plain"]["description"] == "Class docstring."
+
+    def test_optional_field_descriptions_stay_unique_per_property(self):
+        fields: dict[str, Any] = {
+            f"field_{i}": (
+                Optional[int],
+                Field(None, description=f"description {i}"),
+            )
+            for i in range(15)
+        }
+        model = create_model("ManyFields", **fields)
+
+        result = _nullable_resolved(model)
+
+        descriptions = [prop["description"] for prop in result["properties"].values()]
+        assert descriptions == [f"description {i}" for i in range(15)]
+
+    def test_transform_references_keeps_siblings_of_ref(self):
+        class Inner(BaseModel):
+            """Class docstring."""
+
+            value: int
+
+        class TestModel(BaseModel):
+            inner: Inner = Field(description="Field description.")
+
+        resolved_schema, circular = transform_references(TestModel.model_json_schema())
+
+        inner = resolved_schema["properties"]["inner"]
+        assert circular is False
+        assert inner["description"] == "Field description."
+        assert inner["type"] == "object"
+        assert inner["properties"] == {"value": {"title": "Value", "type": "integer"}}
+
+    def test_transform_references_keeps_siblings_of_circular_ref(self):
+        schema = {
+            "$defs": {
+                "Node": {
+                    "type": "object",
+                    "properties": {
+                        "child": {
+                            "$ref": "#/$defs/Node",
+                            "description": "Child node.",
+                        }
+                    },
+                }
+            },
+            "$ref": "#/$defs/Node",
+        }
+
+        resolved_schema, circular = transform_references(schema)
+
+        assert circular is True
+        assert resolved_schema["properties"]["child"] == {
+            "type": "object",
+            "description": "Child node.",
+        }
 
 
 class TestUiPathRuntimeSchema:
