@@ -1153,7 +1153,7 @@ wheels = [
 
 [[package]]
 name = "uipath-runtime"
-version = "0.13.8"
+version = "0.13.9"
 source = { editable = "." }
 dependencies = [
     { name = "chardet" },
@@ -1179,7 +1179,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "chardet", specifier = ">=5.2.0,<8.0" },
-    { name = "uipath-core", specifier = ">=0.5.31,<0.6.0" },
+    { name = "uipath-core", specifier = ">=0.5.31,<0.7.0" },
     { name = "vadersentiment", specifier = ">=3.3.2,<4.0" },
 ]
 
