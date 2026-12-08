@@ -43,8 +43,14 @@ class Workspace:
         return cls(workspace_path, cleanup=should_cleanup)
 
     async def dispose(self) -> None:
-        """Remove the workspace directory when configured to do so."""
+        """Remove the workspace directory when configured to do so.
+
+        The delete runs on the default executor. A stop that arrives while it
+        waits for a free thread does not drop it: the directory is still
+        removed once a thread picks it up.
+        """
         if not self.cleanup:
             return
 
-        await asyncio.to_thread(shutil.rmtree, self.path)
+        loop = asyncio.get_running_loop()
+        await asyncio.shield(loop.run_in_executor(None, shutil.rmtree, self.path))
