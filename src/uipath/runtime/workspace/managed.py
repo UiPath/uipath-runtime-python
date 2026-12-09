@@ -74,16 +74,18 @@ class ManagedWorkspace:
         self._folder_key = folder_key
         self._hydrator_type = hydrator_type
         self._hydrator: WorkspaceHydrator | None = None
-        self._built_services: WorkspaceServicesProtocol | None = None
+        self._built_services: tuple[AttachmentsProtocol, JobsProtocol] | None = None
 
     def hydrator(self) -> WorkspaceHydrator:
         """Return the shared hydrator, creating the platform services on first use."""
         if self._hydrator is None:
-            services = self._built_services = self._services()
+            services = self._services()
+            attachments, jobs = services.attachments, services.jobs
+            self._built_services = (attachments, jobs)
             self._hydrator = self._hydrator_type(
                 workspace_path=self.workspace.path,
-                attachments=services.attachments,
-                jobs=services.jobs,
+                attachments=attachments,
+                jobs=jobs,
                 current_job_key=self._job_key,
                 folder_key=self._folder_key,
             )
@@ -108,15 +110,16 @@ class ManagedWorkspace:
         )
 
     async def _close_services(self) -> None:
-        services, self._built_services = self._built_services, None
-        if services is None:
+        built, self._built_services = self._built_services, None
+        if built is None:
             return
+        attachments, jobs = built
         try:
-            if isinstance(services.attachments, _Closable):
-                await services.attachments.aclose()
+            if isinstance(attachments, _Closable):
+                await attachments.aclose()
         finally:
-            if isinstance(services.jobs, _Closable):
-                await services.jobs.aclose()
+            if isinstance(jobs, _Closable):
+                await jobs.aclose()
 
     def wrap_conversational(
         self, runtime: UiPathRuntimeProtocol

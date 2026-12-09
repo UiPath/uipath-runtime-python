@@ -263,6 +263,43 @@ async def test_disposing_closes_the_services_the_workspace_built() -> None:
     assert services.closed == (1, 1)
 
 
+class FreshJobsServices:
+    """Builds a new jobs service on every read, as ``UiPath.jobs`` does."""
+
+    def __init__(self) -> None:
+        self.closable_attachments = ClosableAttachments()
+        self.built_jobs: list[ClosableJobs] = []
+
+    def __call__(self) -> FreshJobsServices:
+        return self
+
+    @property
+    def attachments(self) -> ClosableAttachments:
+        return self.closable_attachments
+
+    @property
+    def jobs(self) -> ClosableJobs:
+        built = ClosableJobs()
+        self.built_jobs.append(built)
+        return built
+
+
+@pytest.mark.asyncio
+async def test_disposing_closes_the_jobs_service_the_hydrator_used() -> None:
+    services = FreshJobsServices()
+    wrapped = ManagedWorkspace(
+        services=services,
+        job_key=JOB_KEY,
+        registry_store=WorkspaceRegistryStore(MemoryStorage(), "runtime-1"),
+    ).wrap(ReportRuntime(write="draft", status=UiPathRuntimeStatus.SUSPENDED))
+
+    await wrapped.execute()
+    await wrapped.dispose()
+
+    assert [jobs.closed for jobs in services.built_jobs] == [1]
+    assert services.closable_attachments.closed == 1
+
+
 @pytest.mark.asyncio
 async def test_disposing_before_a_run_builds_no_services() -> None:
     services = ClosableServices()
