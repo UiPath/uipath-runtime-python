@@ -23,13 +23,15 @@ async def test_a_stop_keeps_a_delete_that_waits_for_a_free_thread(
     (workspace.path / "draft.md").write_text("draft")
 
     dispose = asyncio.create_task(workspace.dispose())
-    await asyncio.sleep(0)
-    dispose.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await dispose
-    release.set()
-    await busy
-    executor.shutdown(wait=True)
+    try:
+        await asyncio.sleep(0)
+        dispose.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await dispose
+    finally:
+        release.set()
+        await busy
+        executor.shutdown(wait=True)
 
     assert not workspace.path.exists()
 
@@ -80,13 +82,15 @@ async def test_a_delete_that_fails_after_a_stop_is_still_logged(
     workspace = Workspace.create(tmp_path / "workspace", cleanup=True)
 
     dispose = asyncio.create_task(workspace.dispose())
-    await asyncio.sleep(0)
-    dispose.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await dispose
-    release.set()
-    await busy
-    executor.shutdown(wait=True)
+    try:
+        await asyncio.sleep(0)
+        dispose.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await dispose
+    finally:
+        release.set()
+        await busy
+        executor.shutdown(wait=True)
 
     assert f"{workspace.path} is in use" in cleanup_log.text
 
