@@ -1,7 +1,10 @@
 import asyncio
+import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Iterator
 
 import pytest
 
@@ -29,3 +32,76 @@ async def test_a_stop_keeps_a_delete_that_waits_for_a_free_thread(
     executor.shutdown(wait=True)
 
     assert not workspace.path.exists()
+
+
+def _locked(path: Path) -> None:
+    raise PermissionError(f"{path} is in use")
+
+
+@pytest.fixture
+def cleanup_log(caplog: pytest.LogCaptureFixture) -> Iterator[pytest.LogCaptureFixture]:
+    workspace_logger = logging.getLogger("uipath.runtime.workspace.workspace")
+    workspace_logger.addHandler(caplog.handler)
+    caplog.handler.setLevel(logging.WARNING)
+    try:
+        yield caplog
+    finally:
+        workspace_logger.removeHandler(caplog.handler)
+
+
+async def test_a_folder_that_cannot_be_deleted_is_logged_not_raised(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cleanup_log: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(
+        "uipath.runtime.workspace.workspace.shutil", SimpleNamespace(rmtree=_locked)
+    )
+    workspace = Workspace.create(tmp_path / "workspace", cleanup=True)
+
+    await workspace.dispose()
+
+    assert f"{workspace.path} is in use" in cleanup_log.text
+
+
+async def test_a_delete_that_fails_after_a_stop_is_still_logged(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cleanup_log: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(
+        "uipath.runtime.workspace.workspace.shutil", SimpleNamespace(rmtree=_locked)
+    )
+    loop = asyncio.get_running_loop()
+    executor = ThreadPoolExecutor(max_workers=1)
+    loop.set_default_executor(executor)
+    release = threading.Event()
+    busy = loop.run_in_executor(None, release.wait)
+    workspace = Workspace.create(tmp_path / "workspace", cleanup=True)
+
+    dispose = asyncio.create_task(workspace.dispose())
+    await asyncio.sleep(0)
+    dispose.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await dispose
+    release.set()
+    await busy
+    executor.shutdown(wait=True)
+
+    assert f"{workspace.path} is in use" in cleanup_log.text
+
+
+async def test_a_relative_workspace_is_deleted_where_it_was_created(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    (second / "workspace").mkdir(parents=True)
+    first.mkdir()
+    monkeypatch.chdir(first)
+    workspace = Workspace.create("workspace", cleanup=True)
+
+    monkeypatch.chdir(second)
+    await workspace.dispose()
+
+    assert not (first / "workspace").exists()
+    assert (second / "workspace").exists()

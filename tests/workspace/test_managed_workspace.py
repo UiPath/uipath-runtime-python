@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, AsyncGenerator
 
 import pytest
@@ -189,6 +191,31 @@ async def test_keeps_a_workspace_owned_by_the_caller(tmp_path: Path) -> None:
 
     assert inner.workspace_path == owned.path
     assert (owned.path / "report.md").read_text() == "draft"
+
+
+class StoppedWhileClosingRuntime(ReportRuntime):
+    async def dispose(self) -> None:
+        raise asyncio.CancelledError()
+
+
+def _locked(path: Path) -> None:
+    raise PermissionError(f"{path} is in use")
+
+
+@pytest.mark.asyncio
+async def test_a_stop_while_closing_survives_a_failed_workspace_delete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "uipath.runtime.workspace.workspace.shutil", SimpleNamespace(rmtree=_locked)
+    )
+    workspace = Workspace.create(tmp_path / "workspace", cleanup=True)
+    wrapped = _managed(FakeServices(), MemoryStorage(), workspace=workspace).wrap(
+        StoppedWhileClosingRuntime()
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        await wrapped.dispose()
 
 
 def test_hydration_needs_a_registry_store() -> None:

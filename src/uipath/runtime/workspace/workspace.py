@@ -1,9 +1,12 @@
 """Disk workspace lifecycle helpers."""
 
 import asyncio
+import logging
 import shutil
 import tempfile
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 class Workspace:
@@ -13,10 +16,12 @@ class Workspace:
         """Initialize the workspace.
 
         Args:
-            path: Workspace directory.
+            path: Workspace directory. A relative path is made absolute
+                against the current directory, so a later change of directory
+                does not move the workspace.
             cleanup: Whether dispose should remove the directory.
         """
-        self.path = path
+        self.path = path.absolute()
         self.cleanup = cleanup
 
     @classmethod
@@ -47,10 +52,19 @@ class Workspace:
 
         The delete runs on the default executor. A stop that arrives while it
         waits for a free thread does not drop it: the directory is still
-        removed once a thread picks it up.
+        removed once a thread picks it up. A directory that cannot be removed
+        is logged rather than raised, so a leftover local folder never replaces
+        the run's own result or stop.
         """
         if not self.cleanup:
             return
 
         loop = asyncio.get_running_loop()
-        await asyncio.shield(loop.run_in_executor(None, shutil.rmtree, self.path))
+        await asyncio.shield(loop.run_in_executor(None, _remove, self.path))
+
+
+def _remove(path: Path) -> None:
+    try:
+        shutil.rmtree(path)
+    except OSError as exc:
+        logger.warning("Could not delete workspace folder %s: %s", path, exc)
