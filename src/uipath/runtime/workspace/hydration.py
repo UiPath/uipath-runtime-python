@@ -1,7 +1,7 @@
 """Runtime wrapper for workspace hydration."""
 
 from enum import Enum
-from typing import Any, AsyncGenerator, Callable, overload
+from typing import Any, AsyncGenerator, Awaitable, Callable, overload
 
 from uipath.runtime.base import (
     UiPathExecuteOptions,
@@ -49,6 +49,7 @@ class HydrationRuntime:
         registry_store: WorkspaceRegistryStore,
         hydrator_factory: None = None,
         policy: HydrationPolicy = HydrationPolicy.SUSPEND_ONLY,
+        on_dispose: Callable[[], Awaitable[None]] | None = None,
     ) -> None: ...
 
     @overload
@@ -61,6 +62,7 @@ class HydrationRuntime:
         registry_store: WorkspaceRegistryStore,
         hydrator_factory: Callable[[], WorkspaceHydrator],
         policy: HydrationPolicy = HydrationPolicy.SUSPEND_ONLY,
+        on_dispose: Callable[[], Awaitable[None]] | None = None,
     ) -> None: ...
 
     def __init__(
@@ -72,6 +74,7 @@ class HydrationRuntime:
         registry_store: WorkspaceRegistryStore,
         hydrator_factory: Callable[[], WorkspaceHydrator] | None = None,
         policy: HydrationPolicy = HydrationPolicy.SUSPEND_ONLY,
+        on_dispose: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         """Initialize the hydration wrapper."""
         if (hydrator is None) == (hydrator_factory is None):
@@ -83,6 +86,7 @@ class HydrationRuntime:
         self._hydrator_factory = hydrator_factory
         self.registry_store = registry_store
         self.policy = policy
+        self._on_dispose = on_dispose
         self._paused_at_breakpoint = False
 
     def _get_hydrator(self) -> WorkspaceHydrator:
@@ -159,11 +163,15 @@ class HydrationRuntime:
         return await self.delegate.get_schema()
 
     async def dispose(self) -> None:
-        """Dispose delegate and workspace."""
+        """Dispose the delegate and the workspace, then run ``on_dispose``."""
         try:
             await self.delegate.dispose()
         finally:
-            await self.workspace.dispose()
+            try:
+                await self.workspace.dispose()
+            finally:
+                if self._on_dispose is not None:
+                    await self._on_dispose()
 
     async def _hydrate(self) -> None:
         if self._paused_at_breakpoint:
