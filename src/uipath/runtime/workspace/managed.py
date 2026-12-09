@@ -1,6 +1,6 @@
 """Shared wiring that persists a runtime's workspace through job attachments."""
 
-from typing import Callable, Protocol
+from typing import Callable, Protocol, runtime_checkable
 
 from uipath.core.workspace import AttachmentsProtocol, JobsProtocol
 
@@ -26,6 +26,11 @@ class WorkspaceServicesProtocol(Protocol):
         ...
 
 
+@runtime_checkable
+class _Closable(Protocol):
+    async def aclose(self) -> None: ...
+
+
 class ManagedWorkspace:
     """Builds the workspace wrappers for one runtime.
 
@@ -48,7 +53,9 @@ class ManagedWorkspace:
         """Initialize the managed workspace.
 
         Args:
-            services: Returns the attachments and jobs services.
+            services: Returns the attachments and jobs services. They belong to
+                the workspace: the runtime returned by :meth:`wrap` closes them
+                when it is disposed, if they have an ``aclose`` method.
             job_key: Job that uploaded files are linked to, or ``None`` outside a job.
             folder_key: Orchestrator folder of the attachments.
             workspace: Folder owned by the caller. When omitted, a temporary
@@ -67,11 +74,12 @@ class ManagedWorkspace:
         self._folder_key = folder_key
         self._hydrator_type = hydrator_type
         self._hydrator: WorkspaceHydrator | None = None
+        self._built_services: WorkspaceServicesProtocol | None = None
 
     def hydrator(self) -> WorkspaceHydrator:
         """Return the shared hydrator, creating the platform services on first use."""
         if self._hydrator is None:
-            services = self._services()
+            services = self._built_services = self._services()
             self._hydrator = self._hydrator_type(
                 workspace_path=self.workspace.path,
                 attachments=services.attachments,
@@ -96,7 +104,19 @@ class ManagedWorkspace:
             hydrator_factory=self.hydrator,
             registry_store=self.registry_store,
             policy=policy,
+            on_dispose=self._close_services,
         )
+
+    async def _close_services(self) -> None:
+        services, self._built_services = self._built_services, None
+        if services is None:
+            return
+        try:
+            if isinstance(services.attachments, _Closable):
+                await services.attachments.aclose()
+        finally:
+            if isinstance(services.jobs, _Closable):
+                await services.jobs.aclose()
 
     def wrap_conversational(
         self, runtime: UiPathRuntimeProtocol

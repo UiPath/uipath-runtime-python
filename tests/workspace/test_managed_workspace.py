@@ -218,6 +218,74 @@ async def test_a_stop_while_closing_survives_a_failed_workspace_delete(
         await wrapped.dispose()
 
 
+class ClosableAttachments(FakeAttachments):
+    def __init__(self) -> None:
+        super().__init__()
+        self.closed = 0
+
+    async def aclose(self) -> None:
+        self.closed += 1
+
+
+class ClosableJobs(FakeJobs):
+    def __init__(self) -> None:
+        super().__init__()
+        self.closed = 0
+
+    async def aclose(self) -> None:
+        self.closed += 1
+
+
+class ClosableServices(FakeServices):
+    def __init__(self) -> None:
+        super().__init__()
+        self.closable_attachments = ClosableAttachments()
+        self.closable_jobs = ClosableJobs()
+        self.attachments = self.closable_attachments
+        self.jobs = self.closable_jobs
+
+    @property
+    def closed(self) -> tuple[int, int]:
+        return self.closable_attachments.closed, self.closable_jobs.closed
+
+
+@pytest.mark.asyncio
+async def test_disposing_closes_the_services_the_workspace_built() -> None:
+    services = ClosableServices()
+    wrapped = _managed(services, MemoryStorage()).wrap(
+        ReportRuntime(write="draft", status=UiPathRuntimeStatus.SUSPENDED)
+    )
+
+    await wrapped.execute()
+    await wrapped.dispose()
+
+    assert services.built == 1
+    assert services.closed == (1, 1)
+
+
+@pytest.mark.asyncio
+async def test_disposing_before_a_run_builds_no_services() -> None:
+    services = ClosableServices()
+    wrapped = _managed(services, MemoryStorage()).wrap(ReportRuntime())
+
+    await wrapped.dispose()
+
+    assert services.built == 0
+    assert services.closed == (0, 0)
+
+
+@pytest.mark.asyncio
+async def test_services_are_closed_when_a_stop_lands_while_closing() -> None:
+    services = ClosableServices()
+    wrapped = _managed(services, MemoryStorage()).wrap(StoppedWhileClosingRuntime())
+    await wrapped.execute()
+
+    with pytest.raises(asyncio.CancelledError):
+        await wrapped.dispose()
+
+    assert services.closed == (1, 1)
+
+
 def test_hydration_needs_a_registry_store() -> None:
     managed = ManagedWorkspace(services=FakeServices(), job_key=JOB_KEY)
 
