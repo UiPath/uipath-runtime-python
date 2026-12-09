@@ -63,7 +63,8 @@ async def test_a_folder_that_cannot_be_deleted_is_logged_not_raised(
 
     await workspace.dispose()
 
-    assert f"{workspace.path} is in use" in cleanup_log.text
+    assert "is in use" in cleanup_log.text
+    assert str(tmp_path) in cleanup_log.text
 
 
 async def test_a_delete_that_fails_after_a_stop_is_still_logged(
@@ -92,7 +93,8 @@ async def test_a_delete_that_fails_after_a_stop_is_still_logged(
         await busy
         executor.shutdown(wait=True)
 
-    assert f"{workspace.path} is in use" in cleanup_log.text
+    assert "is in use" in cleanup_log.text
+    assert str(tmp_path) in cleanup_log.text
 
 
 async def test_a_relative_workspace_is_deleted_where_it_was_created(
@@ -109,3 +111,47 @@ async def test_a_relative_workspace_is_deleted_where_it_was_created(
 
     assert not (first / "workspace").exists()
     assert (second / "workspace").exists()
+
+
+async def test_a_stopped_delete_never_removes_a_new_workspace_at_the_same_path(
+    tmp_path: Path,
+) -> None:
+    loop = asyncio.get_running_loop()
+    executor = ThreadPoolExecutor(max_workers=1)
+    loop.set_default_executor(executor)
+    release = threading.Event()
+    busy = loop.run_in_executor(None, release.wait)
+    old = Workspace.create(tmp_path / "workspace", cleanup=True)
+    (old.path / "old.md").write_text("old")
+
+    dispose = asyncio.create_task(old.dispose())
+    try:
+        await asyncio.sleep(0)
+        dispose.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await dispose
+        new = Workspace.create(tmp_path / "workspace", cleanup=True)
+        (new.path / "draft.md").write_text("draft")
+    finally:
+        release.set()
+        await busy
+        executor.shutdown(wait=True)
+
+    assert (new.path / "draft.md").read_text() == "draft"
+    assert not (new.path / "old.md").exists()
+    assert list(tmp_path.iterdir()) == [new.path]
+
+
+async def test_a_folder_that_cannot_be_moved_aside_is_deleted_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(self: Path, target: Path) -> Path:
+        raise PermissionError(f"{self} is in use")
+
+    workspace = Workspace.create(tmp_path / "workspace", cleanup=True)
+    (workspace.path / "draft.md").write_text("draft")
+    monkeypatch.setattr(Path, "rename", refuse)
+
+    await workspace.dispose()
+
+    assert list(tmp_path.iterdir()) == []

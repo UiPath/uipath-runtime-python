@@ -4,6 +4,7 @@ import asyncio
 import logging
 import shutil
 import tempfile
+import uuid
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -50,21 +51,34 @@ class Workspace:
     async def dispose(self) -> None:
         """Remove the workspace directory when configured to do so.
 
-        The delete runs on the default executor. A stop that arrives while it
-        waits for a free thread does not drop it: the directory is still
-        removed once a thread picks it up. A directory that cannot be removed
-        is logged rather than raised, so a leftover local folder never replaces
-        the run's own result or stop.
+        The directory is first renamed to a hidden sibling, so its path is free
+        at once and a new workspace created there can never be removed by this
+        delete. The delete then runs on the default executor. A stop that
+        arrives while it waits for a free thread does not drop it: the
+        directory is still removed once a thread picks it up. A directory that
+        cannot be removed is logged rather than raised, so a leftover local
+        folder never replaces the run's own result or stop.
         """
         if not self.cleanup:
             return
 
+        doomed = self._move_aside()
         loop = asyncio.get_running_loop()
-        await asyncio.shield(loop.run_in_executor(None, _remove, self.path))
+        await asyncio.shield(loop.run_in_executor(None, _remove, doomed))
+
+    def _move_aside(self) -> Path:
+        aside = self.path.with_name(f".{self.path.name}.{uuid.uuid4().hex}.deleting")
+        try:
+            self.path.rename(aside)
+        except OSError:
+            return self.path
+        return aside
 
 
 def _remove(path: Path) -> None:
     try:
         shutil.rmtree(path)
+    except FileNotFoundError:
+        pass
     except OSError as exc:
         logger.warning("Could not delete workspace folder %s: %s", path, exc)
