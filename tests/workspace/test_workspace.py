@@ -142,8 +142,10 @@ async def test_a_stopped_delete_never_removes_a_new_workspace_at_the_same_path(
     assert list(tmp_path.iterdir()) == [new.path]
 
 
-async def test_a_folder_that_cannot_be_moved_aside_is_deleted_in_place(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_a_folder_that_cannot_be_moved_aside_is_left_and_logged(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cleanup_log: pytest.LogCaptureFixture,
 ) -> None:
     def refuse(self: Path, target: Path) -> Path:
         raise PermissionError(f"{self} is in use")
@@ -154,4 +156,28 @@ async def test_a_folder_that_cannot_be_moved_aside_is_deleted_in_place(
 
     await workspace.dispose()
 
-    assert list(tmp_path.iterdir()) == []
+    assert (workspace.path / "draft.md").read_text() == "draft"
+    assert f"{workspace.path} is in use" in cleanup_log.text
+
+
+async def test_a_workspace_already_gone_never_removes_a_new_one_at_its_path(
+    tmp_path: Path,
+) -> None:
+    loop = asyncio.get_running_loop()
+    executor = ThreadPoolExecutor(max_workers=1)
+    loop.set_default_executor(executor)
+    release = threading.Event()
+    busy = loop.run_in_executor(None, release.wait)
+    old = Workspace.create(tmp_path / "workspace", cleanup=True)
+    old.path.rmdir()
+
+    try:
+        await asyncio.wait_for(old.dispose(), 1)
+        new = Workspace.create(tmp_path / "workspace", cleanup=True)
+        (new.path / "draft.md").write_text("draft")
+    finally:
+        release.set()
+        await busy
+        executor.shutdown(wait=True)
+
+    assert (new.path / "draft.md").read_text() == "draft"
