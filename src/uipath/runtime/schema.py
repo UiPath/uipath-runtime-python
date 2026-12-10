@@ -97,6 +97,15 @@ def _get_job_attachment_definition() -> dict[str, Any]:
     }
 
 
+def _merge_siblings(base: dict[str, Any], siblings: dict[str, Any]) -> dict[str, Any]:
+    """Merge sibling keys over a resolved schema, keeping the attachment title."""
+    merged = {**base, **siblings}
+    # transform_attachments recognizes attachments only by this title.
+    if base.get("title") == "UiPathAttachment":
+        merged["title"] = base["title"]
+    return merged
+
+
 def transform_attachments(schema: dict[str, Any]) -> dict[str, Any]:
     """Transform UiPathAttachment references in a JSON schema to use $ref.
 
@@ -176,12 +185,14 @@ def transform_references(schema, root=None, visited=None):
     if isinstance(schema, dict):
         if "$ref" in schema:
             ref_path = schema["$ref"]
+            siblings = {k: v for k, v in schema.items() if k != "$ref"}
 
             if ref_path in visited:
                 # Circular dependency detected
                 return {
                     "type": "object",
                     "description": f"Circular reference to {ref_path}",
+                    **siblings,
                 }, True
 
             visited.add(ref_path)
@@ -198,7 +209,7 @@ def transform_references(schema, root=None, visited=None):
             # Remove from visited after resolution (allows the same ref in different branches)
             visited.discard(ref_path)
 
-            return result, has_circular
+            return _merge_siblings(result, siblings), has_circular
 
         resolved_dict = {}
         for k, v in schema.items():
@@ -229,7 +240,10 @@ def transform_nullable_types(
                 non_null_type = next(
                     t for t in schema["anyOf"] if t.get("type") != "null"
                 )
-                return non_null_type
+                siblings = {k: v for k, v in schema.items() if k != "anyOf"}
+                if "default" in siblings and siblings["default"] is None:
+                    del siblings["default"]
+                return _merge_siblings(non_null_type, siblings)
 
         return {k: transform_nullable_types(v) for k, v in schema.items()}
     elif isinstance(schema, list):
