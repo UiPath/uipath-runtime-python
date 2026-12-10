@@ -405,6 +405,20 @@ class TestSchemaGenerationHelpers:
             "description": "Child node.",
         }
 
+    def test_attachment_fields_with_custom_title_stay_job_attachments(self):
+        class UiPathAttachment(BaseModel):
+            ID: str
+
+        class TestModel(BaseModel):
+            required: UiPathAttachment = Field(title="Invoice")
+            optional: UiPathAttachment | None = Field(None, title="Invoice")
+
+        result = transform_attachments(_nullable_resolved(TestModel))
+
+        reference = {"$ref": "#/definitions/job-attachment"}
+        assert result["properties"] == {"required": reference, "optional": reference}
+        assert "job-attachment" in result["definitions"]
+
 
 class TestUiPathRuntimeSchema:
     def _make_schema(self, **kwargs: Any) -> UiPathRuntimeSchema:
