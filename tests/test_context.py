@@ -414,6 +414,37 @@ def test_explicit_execution_source_not_overwritten() -> None:
     assert ctx.execution_source == "custom"
 
 
+@pytest.mark.parametrize(
+    "fields,marker,expected",
+    [
+        ({"command": "eval"}, None, True),
+        ({"command": "debug"}, "true", True),
+        ({"command": "debug"}, None, False),
+        ({"command": "debug"}, "false", False),
+        ({"command": "run"}, None, False),
+        ({"command": "run"}, "true", False),
+        ({"command": "debug", "conversation_id": "c"}, "true", False),
+        ({"command": "debug", "exchange_id": "e"}, "true", False),
+    ],
+)
+def test_is_eval(
+    fields: dict[str, Any],
+    marker: str | None,
+    expected: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The eval command, or a debug job marked for an evaluation that has no conversation."""
+    if marker is None:
+        monkeypatch.delenv("UIPATH_EVAL_JOB", raising=False)
+    else:
+        monkeypatch.setenv("UIPATH_EVAL_JOB", marker)
+
+    ctx = UiPathRuntimeContext(**fields)
+
+    assert ctx.is_eval is expected
+    assert "is_eval" not in ctx.model_dump()
+
+
 def test_constructor_accepts_maestro_flow_voice_mode() -> None:
     ctx = UiPathRuntimeContext(voice_mode="maestro_flow")
 

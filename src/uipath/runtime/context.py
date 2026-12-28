@@ -35,6 +35,9 @@ _EXECUTION_SOURCE_BY_COMMAND: dict[str, str] = {
     "eval": "eval",
 }
 
+# Set on the jobs that are started for an evaluation, which run the debug command.
+_ENV_EVAL_JOB = "UIPATH_EVAL_JOB"
+
 
 class UiPathRuntimeContext(BaseModel):
     """Context information passed throughout the runtime execution."""
@@ -152,6 +155,19 @@ class UiPathRuntimeContext(BaseModel):
         """
         self._apply_execution_source()
         return self
+
+    @property
+    def is_eval(self) -> bool:
+        """Whether this run is an evaluation, so nobody is there to answer it.
+
+        The job marker counts only for a debug job without a conversation, so it can't
+        change a deployed agent or a chat that has a user waiting.
+        """
+        if self.command == "eval":
+            return True
+        if self.command != "debug" or self.conversation_id or self.exchange_id:
+            return False
+        return os.environ.get(_ENV_EVAL_JOB) == "true"
 
     def get_input(self) -> dict[str, Any] | None:
         """Get parsed input data.
